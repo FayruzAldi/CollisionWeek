@@ -52,6 +52,12 @@ export interface AssignmentData {
   dueDate: string;
   weekNumber: number;
   subtopics: string[];
+  estimatedHours?: number;
+  prepWindowWeeks?: number;
+  earliestAllowedWeek?: number | null;
+  latestAllowedWeek?: number | null;
+  isGroupProject?: boolean;
+  isLocked?: boolean;
   course?: {
     id: string;
     courseCode: string;
@@ -67,7 +73,11 @@ export interface WeeklyMetricData {
   id: string;
   weekNumber: number;
   loadIndex: number;
+  effectiveLoadIndex?: number;
+  estimatedEffortHours?: number;
   collisionCount: number;
+  uniqueMajorCoursesCount?: number;
+  sameCourseMajorClusters?: number;
   isFlagged: boolean;
   computedAt: string;
   totalAssignments?: number;
@@ -91,9 +101,34 @@ export interface DateMoveProposalCandidate {
   projectedCollisionCount: number;
   originalTargetCollisionCount: number;
   projectedTargetCollisionCount: number;
+  originalEffectiveLoad?: number;
+  projectedEffectiveLoad?: number;
+  originalTargetEffectiveLoad?: number;
+  projectedTargetEffectiveLoad?: number;
+  originalEffortHours?: number;
+  projectedEffortHours?: number;
+  originalTargetEffortHours?: number;
+  projectedTargetEffortHours?: number;
+  semesterPeakBefore?: number;
+  semesterPeakAfter?: number;
+  varianceReductionPct?: number;
+  isGroupProject?: boolean;
+  groupCoordinationWarning?: string;
+  academicConstraintSummary?: string;
+  direction?: "FORWARD" | "BACKWARD";
+  objectiveScore?: number;
   weekDelta?: number;
   status?: ProposalStatus;
   reason: string;
+}
+
+export interface BlockedConstraintData {
+  assignmentId: string;
+  assignmentTitle: string;
+  courseCode: string;
+  reason: string;
+  constraintType:
+    "LOCKED_EXAM" | "PREREQUISITE_ORDER" | "EXAM_BOUNDARY" | "TARGET_OVERLOAD";
 }
 
 export interface HelpResponseData {

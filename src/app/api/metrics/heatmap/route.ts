@@ -3,18 +3,21 @@ import { prisma } from "@/lib/db";
 import { addDays } from "date-fns";
 import { requireCapability } from "@/lib/session";
 import { toErrorResponse } from "@/lib/api-error";
+import {
+  computeAllWeeklyMetrics,
+  computeSemesterStats,
+  AssignmentMetricInput,
+} from "@/lib/calculator";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    // Otorisasi: `dashboard.view`. Peta beban kelas tidak boleh dibaca anonim.
     const { user } = await requireCapability("dashboard.view");
 
     const { searchParams } = new URL(req.url);
     const requestedProgramId = searchParams.get("programId");
 
-    // Hanya ADMIN yang boleh memilih prodi lain; mahasiswa & dosen terkunci ke prodinya sendiri.
     const effectiveProgramId =
       user.role === "ADMIN" && requestedProgramId
         ? requestedProgramId
@@ -36,21 +39,27 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Program not found" }, { status: 404 });
     }
 
-    // Fast precomputed metrics (< 300ms SLA per PRD Section 6.3)
-    const metrics = await prisma.weeklyMetric.findMany({
+    const dbMetrics = await prisma.weeklyMetric.findMany({
       where: { programId: program.id },
       orderBy: { weekNumber: "asc" },
     });
 
-    // Get assignment details with lecturer info, due dates
     const assignments = await prisma.assignment.findMany({
       where: { course: { programId: program.id } },
       select: {
         id: true,
+        title: true,
+        type: true,
         weekNumber: true,
         weightScore: true,
         courseId: true,
         dueDate: true,
+        estimatedHours: true,
+        prepWindowWeeks: true,
+        earliestAllowedWeek: true,
+        latestAllowedWeek: true,
+        isGroupProject: true,
+        isLocked: true,
         course: {
           select: {
             courseCode: true,
@@ -64,60 +73,98 @@ export async function GET(req: NextRequest) {
       },
     });
 
+    const metricInputs: AssignmentMetricInput[] = assignments.map((a) => ({
+      id: a.id,
+      courseId: a.courseId,
+      courseCode: a.course.courseCode,
+      title: a.title,
+      type: a.type,
+      weightScore: a.weightScore,
+      dueDate: a.dueDate,
+      weekNumber: a.weekNumber,
+      estimatedHours: a.estimatedHours,
+      prepWindowWeeks: a.prepWindowWeeks,
+      earliestAllowedWeek: a.earliestAllowedWeek,
+      latestAllowedWeek: a.latestAllowedWeek,
+      isGroupProject: a.isGroupProject,
+      isLocked: a.isLocked,
+    }));
+
+    const liveMetricsMap = computeAllWeeklyMetrics(
+      metricInputs,
+      program.totalWeeks
+    );
+    const semesterStats = computeSemesterStats(liveMetricsMap);
     const semStart = new Date(program.semesterStartDate);
 
-    const enrichedMetrics = metrics.map((m) => {
-      const weekAssignments = assignments.filter((a) => a.weekNumber === m.weekNumber);
-      const majorAssignments = weekAssignments.filter((a) => a.weightScore >= 3);
-      const uniqueCourses = Array.from(
-        new Set(weekAssignments.map((a) => a.course.courseCode))
-      );
+    const dbByWeek = new Map(dbMetrics.map((m) => [m.weekNumber, m]));
 
-      // Collect unique lecturer names for this week
-      const lecturerNames = Array.from(
-        new Set(
-          weekAssignments
-            .map((a) => a.course.lecturer?.name)
-            .filter(Boolean) as string[]
-        )
-      );
+    const enrichedMetrics = Array.from(
+      { length: program.totalWeeks },
+      (_, idx) => {
+        const weekNum = idx + 1;
+        const live = liveMetricsMap.get(weekNum)!;
+        const dbRow = dbByWeek.get(weekNum);
+        const weekAssignments = assignments.filter(
+          (a) => a.weekNumber === weekNum
+        );
+        const uniqueCourses = Array.from(
+          new Set(weekAssignments.map((a) => a.course.courseCode))
+        );
 
-      // Due date range
-      const dueDates = weekAssignments
-        .map((a) => a.dueDate)
-        .filter(Boolean)
-        .sort();
-      const dueDateRange =
-        dueDates.length > 0
-          ? {
-              earliest: dueDates[0].toISOString(),
-              latest: dueDates[dueDates.length - 1].toISOString(),
-            }
-          : null;
+        const lecturerNames = Array.from(
+          new Set(
+            weekAssignments
+              .map((a) => a.course.lecturer?.name)
+              .filter(Boolean) as string[]
+          )
+        );
 
-      // Week calendar date range (Mon–Sun)
-      const weekStart = addDays(semStart, (m.weekNumber - 1) * 7);
-      const weekEnd = addDays(weekStart, 6);
+        const dueDates = weekAssignments
+          .map((a) => a.dueDate)
+          .filter(Boolean)
+          .sort();
+        const dueDateRange =
+          dueDates.length > 0
+            ? {
+                earliest: dueDates[0].toISOString(),
+                latest: dueDates[dueDates.length - 1].toISOString(),
+              }
+            : null;
 
-      return {
-        ...m,
-        totalAssignments: weekAssignments.length,
-        majorAssignmentsCount: majorAssignments.length,
-        courses: uniqueCourses,
-        lecturerNames,
-        dueDateRange,
-        weekDateRange: {
-          start: weekStart.toISOString(),
-          end: weekEnd.toISOString(),
-        },
-        assignmentsSummary: weekAssignments.map((a) => ({
-          id: a.id,
-          courseCode: a.course.courseCode,
-          color: a.course.color,
-          weightScore: a.weightScore,
-        })),
-      };
-    });
+        const weekStart = addDays(semStart, (weekNum - 1) * 7);
+        const weekEnd = addDays(weekStart, 6);
+
+        return {
+          id: dbRow?.id || `week-${program.id}-${weekNum}`,
+          programId: program.id,
+          weekNumber: weekNum,
+          loadIndex: live.loadIndex,
+          effectiveLoadIndex: live.effectiveLoadIndex,
+          estimatedEffortHours: live.estimatedEffortHours,
+          collisionCount: live.collisionCount,
+          uniqueMajorCoursesCount: live.uniqueMajorCoursesCount,
+          sameCourseMajorClusters: live.sameCourseMajorClusters,
+          isFlagged: live.isFlagged,
+          computedAt: dbRow?.computedAt || new Date(),
+          totalAssignments: live.totalAssignments,
+          majorAssignmentsCount: live.majorAssignmentsCount,
+          courses: uniqueCourses,
+          lecturerNames,
+          dueDateRange,
+          weekDateRange: {
+            start: weekStart.toISOString(),
+            end: weekEnd.toISOString(),
+          },
+          assignmentsSummary: weekAssignments.map((a) => ({
+            id: a.id,
+            courseCode: a.course.courseCode,
+            color: a.course.color,
+            weightScore: a.weightScore,
+          })),
+        };
+      }
+    );
 
     return NextResponse.json({
       program: {
@@ -131,11 +178,12 @@ export async function GET(req: NextRequest) {
       metrics: enrichedMetrics,
       summary: {
         totalWeeks: program.totalWeeks,
-        flaggedWeeksCount: metrics.filter((m) => m.isFlagged).length,
-        peakLoadIndex: Math.max(...metrics.map((m) => m.loadIndex), 0),
-        avgLoadIndex: Math.round(
-          metrics.reduce((acc, m) => acc + m.loadIndex, 0) / (metrics.length || 1)
-        ),
+        flaggedWeeksCount: semesterStats.flaggedWeeksCount,
+        peakLoadIndex: semesterStats.peakLoadIndex,
+        peakEffectiveLoad: semesterStats.peakEffectiveLoad,
+        peakEffortHours: semesterStats.peakEffortHours,
+        avgLoadIndex: Math.round(semesterStats.avgEffectiveLoad),
+        loadVariance: semesterStats.loadVariance,
       },
     });
   } catch (error) {

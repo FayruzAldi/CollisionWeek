@@ -7,7 +7,15 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Select } from "@/components/ui/Select";
-import { BarChart3, ChevronDown, ChevronUp, Lock } from "lucide-react";
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  CheckCircle2,
+  XCircle,
+  Activity,
+} from "lucide-react";
 import { useRole } from "@/context/RoleContext";
 import { MascotBanner } from "@/components/MascotCommunicator";
 import Image from "next/image";
@@ -15,6 +23,8 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ComposedChart,
+  Line,
   XAxis,
   YAxis,
   Tooltip,
@@ -56,6 +66,7 @@ export default function LecturerAnalyticsPage() {
   const { role } = useRole();
   const isPrivileged = role === "ADMIN" || role === "LECTURER";
   const [data, setData] = useState<AnalyticsData | null>(null);
+  const [cohortData, setCohortData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [courseFilter, setCourseFilter] = useState("all");
   const [coursesList, setCoursesList] = useState<any[]>([]);
@@ -85,10 +96,17 @@ export default function LecturerAnalyticsPage() {
         courseFilter !== "all"
           ? `/api/analytics/subtopics?courseId=${courseFilter}`
           : "/api/analytics/subtopics";
-      const res = await fetch(url);
+      const [res, cohortRes] = await Promise.all([
+        fetch(url),
+        fetch("/api/analytics/cohort-validation"),
+      ]);
       if (res.ok) {
         const json = await res.json();
         setData(json);
+      }
+      if (cohortRes.ok) {
+        const cJson = await cohortRes.json();
+        setCohortData(cJson);
       }
     } catch (err) {
       console.error("Gagal memuat analitik:", err);
@@ -122,16 +140,29 @@ export default function LecturerAnalyticsPage() {
           <span>Halaman ini hanya untuk dosen dan admin</span>
         </div>
         <p className="text-sm text-cw-faint max-w-sm">
-          Analitik kesulitan sub-topik tersedia bagi dosen pengampu dan admin program studi.
+          Analitik kesulitan sub-topik tersedia bagi dosen pengampu dan admin
+          program studi.
         </p>
       </div>
     );
   }
 
-  const totalWritten = (data?.rankings || []).reduce((acc, r) => acc + (r.responseTypes?.written || 0), 0);
-  const totalRecorded = (data?.rankings || []).reduce((acc, r) => acc + (r.responseTypes?.recorded || 0), 0);
-  const totalSession = (data?.rankings || []).reduce((acc, r) => acc + (r.responseTypes?.session || 0), 0);
-  const totalResponsesAll = Math.max(1, totalWritten + totalRecorded + totalSession);
+  const totalWritten = (data?.rankings || []).reduce(
+    (acc, r) => acc + (r.responseTypes?.written || 0),
+    0
+  );
+  const totalRecorded = (data?.rankings || []).reduce(
+    (acc, r) => acc + (r.responseTypes?.recorded || 0),
+    0
+  );
+  const totalSession = (data?.rankings || []).reduce(
+    (acc, r) => acc + (r.responseTypes?.session || 0),
+    0
+  );
+  const totalResponsesAll = Math.max(
+    1,
+    totalWritten + totalRecorded + totalSession
+  );
   const chartData = (data?.rankings || []).slice(0, 7).map((r) => ({
     name: r.subtopic.length > 14 ? r.subtopic.slice(0, 14) + "…" : r.subtopic,
     Selesai: r.resolvedCount,
@@ -152,7 +183,8 @@ export default function LecturerAnalyticsPage() {
             </span>
           </div>
           <p className="text-xs text-cw-muted mt-0.5">
-            Menunjukkan sub-topik tugas yang paling sering menjadi kendala, untuk menentukan sesi review dan pengaturan tenggat.
+            Menunjukkan sub-topik tugas yang paling sering menjadi kendala,
+            untuk menentukan sesi review dan pengaturan tenggat.
           </p>
         </div>
 
@@ -175,8 +207,16 @@ export default function LecturerAnalyticsPage() {
       <MascotBanner
         persona="umk"
         callout="ANALITIK KELAS!"
-        pose={(data?.summary.criticalSubtopicsCount ?? 0) > 0 ? "calculating.webp" : "success.webp"}
-        tone={(data?.summary.criticalSubtopicsCount ?? 0) > 0 ? "warning" : "success"}
+        pose={
+          (data?.summary.criticalSubtopicsCount ?? 0) > 0
+            ? "calculating.webp"
+            : "success.webp"
+        }
+        tone={
+          (data?.summary.criticalSubtopicsCount ?? 0) > 0
+            ? "warning"
+            : "success"
+        }
         headline={
           (data?.summary.criticalSubtopicsCount ?? 0) > 0
             ? `Ditemukan ${data?.summary.criticalSubtopicsCount} sub-topik berisiko yang butuh review kelas`
@@ -251,15 +291,29 @@ export default function LecturerAnalyticsPage() {
                 Grafik Pertanyaan per Sub-topik
               </h3>
               <p className="text-xs text-cw-muted mt-0.5">
-                Perbandingan pertanyaan yang sudah selesai vs masih aktif di papan bantuan.
+                Perbandingan pertanyaan yang sudah selesai vs masih aktif di
+                papan bantuan.
               </p>
             </div>
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF3" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#6B7280" }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#6B7280" }} />
+                <BarChart
+                  data={chartData}
+                  margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#ECEEF3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 11, fill: "#6B7280" }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "#6B7280" }}
+                  />
                   <Tooltip
                     contentStyle={{
                       borderRadius: "12px",
@@ -267,8 +321,18 @@ export default function LecturerAnalyticsPage() {
                       fontSize: "12px",
                     }}
                   />
-                  <Bar dataKey="Selesai" stackId="a" fill="#22A06B" radius={[0, 0, 4, 4]} />
-                  <Bar dataKey="Aktif" stackId="a" fill="#5850EC" radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="Selesai"
+                    stackId="a"
+                    fill="#22A06B"
+                    radius={[0, 0, 4, 4]}
+                  />
+                  <Bar
+                    dataKey="Aktif"
+                    stackId="a"
+                    fill="#5850EC"
+                    radius={[4, 4, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -286,21 +350,38 @@ export default function LecturerAnalyticsPage() {
 
             <div className="space-y-3.5">
               {[
-                { label: "Panduan Tulisan", count: totalWritten, color: "bg-emerald-500" },
-                { label: "Tautan Video / Rekaman", count: totalRecorded, color: "bg-cw-accent" },
-                { label: "Sesi Diskusi 20 Menit", count: totalSession, color: "bg-amber-500" },
+                {
+                  label: "Panduan Tulisan",
+                  count: totalWritten,
+                  color: "bg-emerald-500",
+                },
+                {
+                  label: "Tautan Video / Rekaman",
+                  count: totalRecorded,
+                  color: "bg-cw-accent",
+                },
+                {
+                  label: "Sesi Diskusi 20 Menit",
+                  count: totalSession,
+                  color: "bg-amber-500",
+                },
               ].map((item) => {
                 const pct = Math.round((item.count / totalResponsesAll) * 100);
                 return (
                   <div key={item.label} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-cw-ink">{item.label}</span>
+                      <span className="font-medium text-cw-ink">
+                        {item.label}
+                      </span>
                       <span className="text-cw-muted tabular-nums">
                         {item.count} ({pct}%)
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-cw-sunken overflow-hidden">
-                      <div className={`h-full rounded-full ${item.color}`} style={{ width: `${pct}%` }} />
+                      <div
+                        className={`h-full rounded-full ${item.color}`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
                 );
@@ -308,7 +389,206 @@ export default function LecturerAnalyticsPage() {
             </div>
 
             <div className="pt-3 border-t border-cw-line text-[11px] text-cw-faint">
-              Total tanggapan aktif: {totalWritten + totalRecorded + totalSession} kontribusi
+              Total tanggapan aktif:{" "}
+              {totalWritten + totalRecorded + totalSession} kontribusi
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Validasi Cohort & Kalibrasi Indeks Beban */}
+      {!loading && cohortData && (
+        <section className="space-y-5 pt-2">
+          <div>
+            <h3 className="text-base font-semibold text-cw-ink flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cw-accent" strokeWidth={1.75} />
+              <span>Validasi Cohort &amp; Kalibrasi Indeks Beban</span>
+            </h3>
+            <p className="text-xs text-cw-muted mt-0.5">
+              Mengukur usulan solver yang diterima vs ditolak dosen serta
+              korelasi Indeks Beban dengan persepsi mahasiswa (1–5).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="cw-card p-4 space-y-1">
+              <span className="text-[11px] font-medium text-cw-faint block">
+                Rasio Persetujuan Dosen
+              </span>
+              <span className="text-xl font-semibold text-cw-ink tabular-nums block">
+                {cohortData.proposalStats.acceptanceRate}%
+              </span>
+              <span className="text-[11px] text-cw-muted block">
+                {cohortData.proposalStats.acceptedCount} diterima ·{" "}
+                {cohortData.proposalStats.rejectedCount} ditolak
+              </span>
+            </div>
+
+            <div className="cw-card p-4 space-y-1">
+              <span className="text-[11px] font-medium text-cw-faint block">
+                Korelasi Kalibrasi (r)
+              </span>
+              <span className="text-xl font-semibold text-cw-accent tabular-nums block">
+                {cohortData.calibration.correlation.r !== null
+                  ? cohortData.calibration.correlation.r
+                  : "N/A"}
+              </span>
+              <span className="text-[11px] text-cw-muted block line-clamp-2">
+                {cohortData.calibration.correlation.interpretation}
+              </span>
+            </div>
+
+            <div className="cw-card p-4 space-y-1">
+              <span className="text-[11px] font-medium text-cw-faint block">
+                Responden Kalibrasi
+              </span>
+              <span className="text-xl font-semibold text-cw-ink tabular-nums block">
+                {cohortData.calibration.totalFeedbackCount} ulasan
+              </span>
+              <span className="text-[11px] text-cw-muted block">
+                Dari {cohortData.calibration.uniqueStudentsCount} mahasiswa (
+                {cohortData.calibration.correlation.sampleSize} pekan)
+              </span>
+            </div>
+
+            <div className="cw-card p-4 space-y-1">
+              <span className="text-[11px] font-medium text-cw-faint block">
+                Variansi Beban Semester
+              </span>
+              <span className="text-xl font-semibold text-cw-ink tabular-nums block">
+                {cohortData.semesterHealth.loadVariance}
+              </span>
+              <span className="text-[11px] text-cw-muted block">
+                Puncak ±{cohortData.semesterHealth.peakEffortHours} jam/pekan
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="cw-card p-5 lg:col-span-7 space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-cw-ink">
+                  Indeks Beban Efektif vs Persepsi Mahasiswa (1–5)
+                </h4>
+                <p className="text-xs text-cw-muted mt-0.5">
+                  Indeks beban bersifat relatif; kurva garis menunjukkan
+                  rata-rata penilaian langsung mahasiswa.
+                </p>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={cohortData.calibration.weeklyComparison.map(
+                      (w: any) => ({
+                        pekan: `P${w.weekNumber}`,
+                        "Beban Efektif": w.effectiveLoadIndex,
+                        "Persepsi (1-5)": w.avgPerceivedScore,
+                      })
+                    )}
+                    margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="#ECEEF3"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="pekan"
+                      tick={{ fontSize: 11, fill: "#6B7280" }}
+                    />
+                    <YAxis
+                      yAxisId="left"
+                      tick={{ fontSize: 11, fill: "#6B7280" }}
+                    />
+                    <YAxis
+                      yAxisId="right"
+                      orientation="right"
+                      domain={[0, 5]}
+                      tick={{ fontSize: 11, fill: "#D97706" }}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: "12px",
+                        border: "1px solid #ECEEF3",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Bar
+                      yAxisId="left"
+                      dataKey="Beban Efektif"
+                      fill="#5850EC"
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="Persepsi (1-5)"
+                      stroke="#D97706"
+                      strokeWidth={2.5}
+                      connectNulls
+                      dot={{ r: 4, fill: "#D97706" }}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="cw-card p-5 lg:col-span-5 space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-cw-ink">
+                  Audit Keputusan Dosen (Diterima &amp; Ditolak)
+                </h4>
+                <p className="text-xs text-cw-muted mt-0.5">
+                  Catatan riil alasan dosen menyetujui atau menolak usulan
+                  solver.
+                </p>
+              </div>
+              {cohortData.proposalStats.recentDecisions.length === 0 ? (
+                <p className="text-xs text-cw-faint py-6 text-center">
+                  Belum ada keputusan dosen yang tercatat.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {cohortData.proposalStats.recentDecisions.map((d: any) => {
+                    const isAccepted = d.status === "ACCEPTED";
+                    return (
+                      <div
+                        key={d.id}
+                        className="p-3 rounded-xl bg-cw-subtle border border-cw-line space-y-1 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-cw-ink truncate">
+                            [{d.courseCode}] {d.assignmentTitle}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                              isAccepted
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            {isAccepted ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : (
+                              <XCircle className="w-3 h-3" />
+                            )}
+                            {isAccepted ? "Diterima" : "Ditolak"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-cw-faint">
+                          Pekan {d.originalWeek} → {d.proposedWeek} ·{" "}
+                          {d.decidedByName}
+                        </p>
+                        {d.decisionReason && (
+                          <p className="text-[11px] text-cw-muted leading-relaxed">
+                            Alasan: &ldquo;{d.decisionReason}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -321,7 +601,8 @@ export default function LecturerAnalyticsPage() {
             Peringkat sub-topik
           </h3>
           <p className="text-xs text-cw-muted mt-0.5">
-            Diurutkan dari jumlah pertanyaan. Sub-topik dengan tingkat selesai di bawah 60% ditandai.
+            Diurutkan dari jumlah pertanyaan. Sub-topik dengan tingkat selesai
+            di bawah 60% ditandai.
           </p>
         </div>
 
@@ -344,7 +625,8 @@ export default function LecturerAnalyticsPage() {
           <div className="divide-y divide-cw-line">
             {data.rankings.map((stat, idx) => {
               const isCritical = stat.severity === "CRITICAL";
-              const isExpanded = expandedTopic === `${stat.courseCode}-${stat.subtopic}`;
+              const isExpanded =
+                expandedTopic === `${stat.courseCode}-${stat.subtopic}`;
 
               return (
                 <div
@@ -369,7 +651,9 @@ export default function LecturerAnalyticsPage() {
 
                     <div className="flex items-center gap-6 self-end sm:self-auto flex-shrink-0">
                       <div className="text-right">
-                        <span className="text-[11px] text-cw-faint block">Pertanyaan</span>
+                        <span className="text-[11px] text-cw-faint block">
+                          Pertanyaan
+                        </span>
                         <span className="text-xs font-semibold text-cw-ink tabular-nums">
                           {stat.totalRequests}
                         </span>
@@ -381,7 +665,9 @@ export default function LecturerAnalyticsPage() {
                           max={100}
                           label="Selesai"
                           unit="%"
-                          tone={stat.resolutionRate >= 60 ? "success" : "danger"}
+                          tone={
+                            stat.resolutionRate >= 60 ? "success" : "danger"
+                          }
                           size={28}
                         />
                       </div>
@@ -390,7 +676,9 @@ export default function LecturerAnalyticsPage() {
                         <button
                           onClick={() =>
                             setExpandedTopic(
-                              isExpanded ? null : `${stat.courseCode}-${stat.subtopic}`
+                              isExpanded
+                                ? null
+                                : `${stat.courseCode}-${stat.subtopic}`
                             )
                           }
                           type="button"
@@ -400,7 +688,10 @@ export default function LecturerAnalyticsPage() {
                           {isExpanded ? (
                             <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
                           ) : (
-                            <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
+                            <ChevronDown
+                              className="w-4 h-4"
+                              strokeWidth={1.75}
+                            />
                           )}
                         </button>
                       )}
@@ -410,7 +701,9 @@ export default function LecturerAnalyticsPage() {
                   {/* Saran pedagogis (disclosure) */}
                   {isExpanded && stat.recommendation && (
                     <div className="p-3 rounded-xl bg-cw-subtle border border-cw-line text-xs text-cw-muted leading-relaxed">
-                      <strong className="text-cw-ink font-semibold">Saran: </strong>
+                      <strong className="text-cw-ink font-semibold">
+                        Saran:{" "}
+                      </strong>
                       {stat.recommendation}
                     </div>
                   )}

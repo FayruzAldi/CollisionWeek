@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { computeAllWeeklyMetrics, AssignmentMetricInput } from "@/lib/calculator";
+import {
+  computeAllWeeklyMetrics,
+  AssignmentMetricInput,
+} from "@/lib/calculator";
 import { requireCapability } from "@/lib/session";
 import { toErrorResponse } from "@/lib/api-error";
 
-/**
- * Terapkan atau tolak usulan pergeseran tanggal.
- *
- * Otorisasi: `schedule.move` (dosen/admin). Sebelumnya route ini terbuka, jadi
- * mahasiswa bisa memindahkan tenggat seluruh kelas hanya dengan memanggil API.
- */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
@@ -20,6 +17,10 @@ export async function PATCH(
     const proposalId = params.id;
     const body = await req.json();
     const action = body.action as "ACCEPT" | "REJECT";
+    const decisionReason =
+      typeof body.decisionReason === "string"
+        ? body.decisionReason.trim().slice(0, 400)
+        : "";
 
     if (!action || !["ACCEPT", "REJECT"].includes(action)) {
       return NextResponse.json(
@@ -33,7 +34,6 @@ export async function PATCH(
       include: { assignment: { include: { course: true } } },
     });
 
-    // Kalau yang dikirim adalah kandidat yang belum tersimpan, simpan dulu.
     if (!proposal && body.candidate) {
       const candidate = body.candidate;
       const assignment = await prisma.assignment.findUnique({
@@ -41,7 +41,10 @@ export async function PATCH(
         include: { course: true },
       });
       if (!assignment) {
-        return NextResponse.json({ error: "Tugas tidak ditemukan." }, { status: 404 });
+        return NextResponse.json(
+          { error: "Tugas tidak ditemukan." },
+          { status: 404 }
+        );
       }
       proposal = await prisma.dateMoveProposal.create({
         data: {
@@ -57,11 +60,12 @@ export async function PATCH(
     }
 
     if (!proposal) {
-      return NextResponse.json({ error: "Usulan tidak ditemukan." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Usulan tidak ditemukan." },
+        { status: 404 }
+      );
     }
 
-    // Dosen hanya boleh mengubah jadwal tugas pada mata kuliah yang diampunya sendiri.
-    // Hanya ADMIN yang dapat menggeser jadwal lintas dosen.
     if (
       user.role === "LECTURER" &&
       proposal.assignment.course.lecturerId !== user.id
@@ -75,6 +79,16 @@ export async function PATCH(
       );
     }
 
+    if (proposal.assignment.isLocked || proposal.assignment.type === "EXAM") {
+      return NextResponse.json(
+        {
+          error:
+            "Jadwal ujian atau milestone terkunci dan tidak dapat digeser.",
+        },
+        { status: 400 }
+      );
+    }
+
     if (proposal.status === "ACCEPTED") {
       return NextResponse.json(
         { error: "Usulan ini sudah diterapkan sebelumnya." },
@@ -85,12 +99,26 @@ export async function PATCH(
     if (action === "REJECT") {
       const updatedProposal = await prisma.dateMoveProposal.update({
         where: { id: proposal.id },
-        data: { status: "REJECTED" },
+        data: {
+          status: "REJECTED",
+          decisionReason: decisionReason || "Ditolak oleh dosen pengampu.",
+          decidedById: user.id,
+        },
       });
+
+      await prisma.studentShiftRequest.updateMany({
+        where: {
+          assignmentId: proposal.assignmentId,
+          proposedWeek: proposal.proposedWeek,
+          status: "PENDING",
+        },
+        data: { status: "DECLINED" },
+      });
+
       return NextResponse.json({
         success: true,
         proposal: updatedProposal,
-        message: "Usulan pergeseran ditolak.",
+        message: "Usulan pergeseran ditolak dan alasan tercatat.",
       });
     }
 
@@ -104,7 +132,21 @@ export async function PATCH(
 
     const updatedProposal = await prisma.dateMoveProposal.update({
       where: { id: proposal.id },
-      data: { status: "ACCEPTED" },
+      data: {
+        status: "ACCEPTED",
+        decisionReason:
+          decisionReason ||
+          "Disetujui untuk menyeimbangkan puncak beban tanpa tabrakan baru.",
+        decidedById: user.id,
+      },
+    });
+
+    await prisma.studentShiftRequest.updateMany({
+      where: {
+        assignmentId: proposal.assignmentId,
+        status: "PENDING",
+      },
+      data: { status: "APPROVED" },
     });
 
     const programId = proposal.assignment.course.programId;
@@ -116,26 +158,41 @@ export async function PATCH(
       id: a.id,
       courseId: a.courseId,
       title: a.title,
+      type: a.type,
       weightScore: a.weightScore,
       dueDate: a.dueDate,
       weekNumber: a.weekNumber,
+      estimatedHours: a.estimatedHours,
+      prepWindowWeeks: a.prepWindowWeeks,
+      earliestAllowedWeek: a.earliestAllowedWeek,
+      latestAllowedWeek: a.latestAllowedWeek,
+      isGroupProject: a.isGroupProject,
+      isLocked: a.isLocked,
     }));
 
     const computedMetricsMap = computeAllWeeklyMetrics(metricInputs, 16);
 
-    for (const [weekNum, computed] of Array.from(computedMetricsMap.entries())) {
+    for (const [weekNum, computed] of Array.from(
+      computedMetricsMap.entries()
+    )) {
       await prisma.weeklyMetric.upsert({
         where: { programId_weekNumber: { programId, weekNumber: weekNum } },
         create: {
           programId,
           weekNumber: weekNum,
           loadIndex: computed.loadIndex,
+          effectiveLoadIndex: computed.effectiveLoadIndex,
+          estimatedEffortHours: computed.estimatedEffortHours,
           collisionCount: computed.collisionCount,
+          uniqueMajorCoursesCount: computed.uniqueMajorCoursesCount,
           isFlagged: computed.isFlagged,
         },
         update: {
           loadIndex: computed.loadIndex,
+          effectiveLoadIndex: computed.effectiveLoadIndex,
+          estimatedEffortHours: computed.estimatedEffortHours,
           collisionCount: computed.collisionCount,
+          uniqueMajorCoursesCount: computed.uniqueMajorCoursesCount,
           isFlagged: computed.isFlagged,
           computedAt: new Date(),
         },

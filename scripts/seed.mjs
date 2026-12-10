@@ -73,7 +73,11 @@ function computeAllWeeklyMetrics(assignments, totalWeeks = 16) {
   return metricsMap;
 }
 
-function findMinimalDateMoveCandidates(assignments, targetWeekNumber, totalWeeks = 16) {
+function findMinimalDateMoveCandidates(
+  assignments,
+  targetWeekNumber,
+  totalWeeks = 16
+) {
   const currentMetrics = computeAllWeeklyMetrics(assignments, totalWeeks);
   const targetMetric = currentMetrics.get(targetWeekNumber);
 
@@ -98,7 +102,9 @@ function findMinimalDateMoveCandidates(assignments, targetWeekNumber, totalWeeks
       const candidateWeekMetric = currentMetrics.get(candidateWeek);
       if (!candidateWeekMetric) continue;
 
-      const alreadyHasCourse = candidateWeekMetric.courseIdsWithMajor.includes(assignment.courseId);
+      const alreadyHasCourse = candidateWeekMetric.courseIdsWithMajor.includes(
+        assignment.courseId
+      );
       const projectedTargetCollisionCount = alreadyHasCourse
         ? candidateWeekMetric.collisionCount
         : candidateWeekMetric.collisionCount + 1;
@@ -139,8 +145,10 @@ function findMinimalDateMoveCandidates(assignments, targetWeekNumber, totalWeeks
   }
 
   return candidates.sort((a, b) => {
-    if (a.projectedCollisionCount < 3 && b.projectedCollisionCount >= 3) return -1;
-    if (a.projectedCollisionCount >= 3 && b.projectedCollisionCount < 3) return 1;
+    if (a.projectedCollisionCount < 3 && b.projectedCollisionCount >= 3)
+      return -1;
+    if (a.projectedCollisionCount >= 3 && b.projectedCollisionCount < 3)
+      return 1;
     if (a.weekDelta !== b.weekDelta) return a.weekDelta - b.weekDelta;
     return b.loadReductionDelta - a.loadReductionDelta;
   });
@@ -165,9 +173,12 @@ export async function runSeed() {
   const studentsData = readCsv(path.join(dataDir, "students.csv"));
   const assignmentsData = readCsv(path.join(dataDir, "assignments.csv"));
   const helpRequestsData = readCsv(path.join(dataDir, "help_requests.csv"));
-  const expectedMetricsData = readCsv(path.join(dataDir, "weekly_metrics_expected.csv"));
+  const expectedMetricsData = readCsv(
+    path.join(dataDir, "weekly_metrics_expected.csv")
+  );
 
   // 1. Clean existing records
+  await prisma.workloadFeedback.deleteMany();
   await prisma.helpResponse.deleteMany();
   await prisma.helpRequest.deleteMany();
   await prisma.dateMoveProposal.deleteMany();
@@ -187,15 +198,17 @@ export async function runSeed() {
       totalWeeks: 16,
     },
   });
-  console.log(`✅ Created Program: ${program.name} (Semester Mulai: 2027-02-22)`);
+  console.log(
+    `✅ Created Program: ${program.name} (Semester Mulai: 2027-02-22)`
+  );
 
   const buildAvatarUrl = (name, role) => {
     const bg =
       role === "ADMIN"
         ? "c0aede"
         : role === "LECTURER"
-        ? "b6e3f4,d1d4f9"
-        : "b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf";
+          ? "b6e3f4,d1d4f9"
+          : "b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf";
     return `https://api.dicebear.com/9.x/notionists/svg?seed=${encodeURIComponent(name)}&backgroundColor=${bg}`;
   };
 
@@ -257,7 +270,8 @@ export async function runSeed() {
   // 6. Create Courses (8 Courses)
   const courseMap = new Map();
   for (const c of coursesData) {
-    const lecturer = lecturerMap.get(c.lecturer_id) || Array.from(lecturerMap.values())[0];
+    const lecturer =
+      lecturerMap.get(c.lecturer_id) || Array.from(lecturerMap.values())[0];
     const course = await prisma.course.create({
       data: {
         programId: program.id,
@@ -270,7 +284,9 @@ export async function runSeed() {
     });
     courseMap.set(c.course_code, course);
   }
-  console.log(`✅ Created ${courseMap.size} Courses (IF101 - IF106, GE101, GE102)`);
+  console.log(
+    `✅ Created ${courseMap.size} Courses (IF101 - IF106, GE101, GE102)`
+  );
 
   // 7. Create Assignments (28 assignments)
   const assignmentMap = new Map();
@@ -283,13 +299,21 @@ export async function runSeed() {
     const dueDate = new Date(`${a.due_date}T23:59:59.000Z`);
     const weekNumber = calculateWeekNumber(dueDate, semesterStartDate, 16);
     const weightScore = parseInt(a.weight, 10) || 3;
-    const subtopics = a.sub_topics ? a.sub_topics.split(";").map((t) => t.trim()) : [];
+    const subtopics = a.sub_topics
+      ? a.sub_topics.split(";").map((t) => t.trim())
+      : [];
 
     let type = "PROJECT";
     const lowerTitle = a.assignment_title.toLowerCase();
     if (lowerTitle.includes("quiz")) type = "QUIZ";
-    else if (lowerTitle.includes("lab") || lowerTitle.includes("problem set") || lowerTitle.includes("task")) type = "LAB";
-    else if (lowerTitle.includes("final") || lowerTitle.includes("exam")) type = "EXAM";
+    else if (
+      lowerTitle.includes("lab") ||
+      lowerTitle.includes("problem set") ||
+      lowerTitle.includes("task")
+    )
+      type = "LAB";
+    else if (lowerTitle.includes("final") || lowerTitle.includes("exam"))
+      type = "EXAM";
 
     const createdAssignment = await prisma.assignment.create({
       data: {
@@ -328,7 +352,10 @@ export async function runSeed() {
     const expColl = exp ? parseInt(exp.collision_count, 10) : 0;
     const expFlag = exp ? exp.flagged.toLowerCase() === "true" : false;
 
-    const match = m.loadIndex === expLoad && m.collisionCount === expColl && m.isFlagged === expFlag;
+    const match =
+      m.loadIndex === expLoad &&
+      m.collisionCount === expColl &&
+      m.isFlagged === expFlag;
     console.log(
       `Pekan ${String(w).padStart(2)}: Beban=${String(m.loadIndex).padStart(2)} (exp ${String(expLoad).padStart(2)}) | Tabrakan=${m.collisionCount} (exp ${expColl}) | Kritis=${m.isFlagged} ${match ? "✓ MATCH" : "✗ MISMATCH"}`
     );
@@ -338,7 +365,10 @@ export async function runSeed() {
         programId: program.id,
         weekNumber: w,
         loadIndex: m.loadIndex,
+        effectiveLoadIndex: m.loadIndex,
+        estimatedEffortHours: m.loadIndex * 3,
         collisionCount: m.collisionCount,
+        uniqueMajorCoursesCount: m.collisionCount,
         isFlagged: m.isFlagged,
       },
     });
@@ -349,7 +379,11 @@ export async function runSeed() {
   let proposalCount = 0;
 
   for (const fw of flaggedWeeks) {
-    const candidates = findMinimalDateMoveCandidates(metricInputAssignments, fw, 16);
+    const candidates = findMinimalDateMoveCandidates(
+      metricInputAssignments,
+      fw,
+      16
+    );
     for (const c of candidates) {
       await prisma.dateMoveProposal.create({
         data: {
@@ -364,7 +398,9 @@ export async function runSeed() {
       proposalCount++;
     }
   }
-  console.log(`✅ Generated ${proposalCount} Minimal Date Move proposals for Weeks 6, 10, and 14`);
+  console.log(
+    `✅ Generated ${proposalCount} Minimal Date Move proposals for Weeks 6, 10, and 14`
+  );
 
   // 10. Seed Help Requests & Responses (from help_requests.csv)
   let requestCount = 0;
@@ -375,13 +411,16 @@ export async function runSeed() {
 
     const isResolved = hr.status.toLowerCase() === "resolved";
     const requestDate = new Date(`${hr.request_date}T09:00:00.000Z`);
-    const hoursToFirst = hr.hours_to_first_response ? parseFloat(hr.hours_to_first_response) : null;
+    const hoursToFirst = hr.hours_to_first_response
+      ? parseFloat(hr.hours_to_first_response)
+      : null;
     const firstResponseAt = hoursToFirst
       ? new Date(requestDate.getTime() + hoursToFirst * 3600 * 1000)
       : null;
-    const resolvedAt = isResolved && firstResponseAt
-      ? new Date(firstResponseAt.getTime() + 2 * 3600 * 1000)
-      : null;
+    const resolvedAt =
+      isResolved && firstResponseAt
+        ? new Date(firstResponseAt.getTime() + 2 * 3600 * 1000)
+        : null;
 
     const request = await prisma.helpRequest.create({
       data: {
@@ -407,7 +446,8 @@ export async function runSeed() {
         contentOrUrl = `Usulan sesi 20 menit via Google Meet untuk membahas materi ${hr.sub_topic} bersama.`;
       } else if (hr.reply_type.toLowerCase() === "recorded") {
         replyType = "RECORDED_LINK";
-        contentOrUrl = "https://loom.com/share/demo-tutorial-subtopic\nCatatan: Penjelasan langkah penyelesaian 5 menit.";
+        contentOrUrl =
+          "https://loom.com/share/demo-tutorial-subtopic\nCatatan: Penjelasan langkah penyelesaian 5 menit.";
       }
 
       await prisma.helpResponse.create({
@@ -424,7 +464,9 @@ export async function runSeed() {
   }
   console.log(`✅ Seeded ${requestCount} Official Help Requests & Responses`);
 
-  console.log("\n🎉 Seeding benchmark selesai! Database telah dimuat dengan data resmi kompetisi.");
+  console.log(
+    "\n🎉 Seeding benchmark selesai! Database telah dimuat dengan data resmi kompetisi."
+  );
 }
 
 if (process.argv[1] && process.argv[1].endsWith("seed.mjs")) {

@@ -8,17 +8,18 @@ datasource db {
 }
 
 model Program {
-  id                String         @id @default(uuid())
-  code              String         @unique
+  id                String             @id @default(uuid())
+  code              String             @unique
   name              String
   semesterStartDate DateTime
-  totalWeeks        Int            @default(16)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  totalWeeks        Int                @default(16)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
-  users          User[]
-  courses        Course[]
-  weeklyMetrics  WeeklyMetric[]
+  users             User[]
+  courses           Course[]
+  weeklyMetrics     WeeklyMetric[]
+  workloadFeedbacks WorkloadFeedback[]
 }
 
 model User {
@@ -30,11 +31,13 @@ model User {
   avatarUrl String?
   createdAt DateTime @default(now())
 
-  program       Program        @relation(fields: [programId], references: [id], onDelete: Cascade)
-  coursesTaught Course[]       @relation("LecturerCourses")
-  helpRequests  HelpRequest[]  @relation("UserHelpRequests")
-  helpResponses HelpResponse[] @relation("UserHelpResponses")
-  shiftRequests StudentShiftRequest[] @relation("UserShiftRequests")
+  program           Program               @relation(fields: [programId], references: [id], onDelete: Cascade)
+  coursesTaught     Course[]              @relation("LecturerCourses")
+  helpRequests      HelpRequest[]         @relation("UserHelpRequests")
+  helpResponses     HelpResponse[]        @relation("UserHelpResponses")
+  shiftRequests     StudentShiftRequest[] @relation("UserShiftRequests")
+  workloadFeedbacks WorkloadFeedback[]    @relation("UserWorkloadFeedback")
+  decidedProposals  DateMoveProposal[]    @relation("ProposalDecider")
 }
 
 model Course {
@@ -53,31 +56,40 @@ model Course {
 }
 
 model Assignment {
-  id          String   @id @default(uuid())
-  courseId    String
-  title       String
-  type        String   // "QUIZ" | "LAB" | "PROJECT" | "EXAM"
-  weightScore Int      // 1..5. >=3 is major assignment
-  dueDate     DateTime
-  weekNumber  Int
-  subtopics   String   // JSON string array e.g. ["3NF Normalization", "Indexing"]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                  String   @id @default(uuid())
+  courseId            String
+  title               String
+  type                String   // "QUIZ" | "LAB" | "PROJECT" | "EXAM"
+  weightScore         Int      // 1..5. >=3 is major assignment
+  dueDate             DateTime
+  weekNumber          Int
+  subtopics           String   // JSON string array e.g. ["3NF Normalization", "Indexing"]
+  estimatedHours      Int      @default(6)
+  prepWindowWeeks     Int      @default(1) // 1 = due week only; 2 = spillover to week-1
+  earliestAllowedWeek Int?
+  latestAllowedWeek   Int?
+  isGroupProject      Boolean  @default(false)
+  isLocked            Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  course             Course                @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  dateMoveProposals  DateMoveProposal[]
-  helpRequests       HelpRequest[]
-  shiftRequests      StudentShiftRequest[]
+  course            Course                @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  dateMoveProposals DateMoveProposal[]
+  helpRequests      HelpRequest[]
+  shiftRequests     StudentShiftRequest[]
 }
 
 model WeeklyMetric {
-  id             String   @id @default(uuid())
-  programId      String
-  weekNumber     Int
-  loadIndex      Int
-  collisionCount Int
-  isFlagged      Boolean
-  computedAt     DateTime @default(now())
+  id                      String   @id @default(uuid())
+  programId               String
+  weekNumber              Int
+  loadIndex               Int
+  effectiveLoadIndex      Float    @default(0)
+  estimatedEffortHours    Int      @default(0)
+  collisionCount          Int
+  uniqueMajorCoursesCount Int      @default(0)
+  isFlagged               Boolean
+  computedAt              DateTime @default(now())
 
   program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
 
@@ -85,17 +97,20 @@ model WeeklyMetric {
 }
 
 model DateMoveProposal {
-  id                  String   @id @default(uuid())
-  assignmentId        String
-  originalWeek        Int
-  proposedWeek        Int
-  proposedDueDate     DateTime
-  loadReductionDelta  Int
-  status              String   @default("PENDING") // "PENDING" | "ACCEPTED" | "REJECTED"
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  assignmentId       String
+  originalWeek       Int
+  proposedWeek       Int
+  proposedDueDate    DateTime
+  loadReductionDelta Int
+  status             String   @default("PENDING") // "PENDING" | "ACCEPTED" | "REJECTED"
+  decisionReason     String?
+  decidedById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  decidedBy  User?      @relation("ProposalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
 }
 
 model HelpRequest {
@@ -140,4 +155,21 @@ model StudentShiftRequest {
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   student    User       @relation("UserShiftRequests", fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+model WorkloadFeedback {
+  id               String   @id @default(uuid())
+  programId        String
+  weekNumber       Int
+  studentId        String
+  perceivedScore   Int      // 1..5 (1=Sangat Ringan .. 5=Sangat Berat/Overload)
+  actualHoursSpent Int?     // Opsional: estimasi jam belajar aktual pekan ini
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  student User    @relation("UserWorkloadFeedback", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, weekNumber, studentId])
 }

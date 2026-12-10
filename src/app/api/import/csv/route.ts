@@ -4,17 +4,12 @@ import { parseAndValidateCsv } from "@/lib/csv-parser";
 import {
   calculateWeekNumber,
   computeAllWeeklyMetrics,
+  inferAssignmentConstraints,
   AssignmentMetricInput,
 } from "@/lib/calculator";
 import { requireCapability } from "@/lib/session";
 import { toErrorResponse } from "@/lib/api-error";
 
-/**
- * Impor CSV tenggat tugas.
- *
- * Otorisasi: `schedule.import` (dosen/admin). Route ini menulis ulang jadwal
- * seluruh program, jadi tidak boleh bisa dipanggil dari browser mahasiswa.
- */
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireCapability("schedule.import");
@@ -25,7 +20,9 @@ export async function POST(req: NextRequest) {
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("file") as File | null;
-      requestedProgramCode = ((formData.get("programCode") as string) || "").trim();
+      requestedProgramCode = (
+        (formData.get("programCode") as string) || ""
+      ).trim();
       if (!file) {
         return NextResponse.json(
           { error: "No CSV file provided in form data" },
@@ -46,7 +43,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Parse and validate CSV with Zod per PRD Section 5.1 & 8.2
     const validation = parseAndValidateCsv(csvContent);
 
     if (!validation.isValid) {
@@ -61,9 +57,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Tentukan program studi target:
-    // - Dosen selalu mengimpor ke prodinya sendiri.
-    // - Admin bisa memilih programCode atau otomatis dideteksi dari awalan course_code (IF/SI/TE/TI/MN/AK).
     const prefixMap: Record<string, string> = {
       IF: "IF-2027",
       GE: "IF-2027",
@@ -96,29 +89,31 @@ export async function POST(req: NextRequest) {
 
     if (!program) {
       return NextResponse.json(
-        { error: "Program studi tidak ditemukan. Pastikan semester sudah diinisialisasi." },
+        {
+          error:
+            "Program studi tidak ditemukan. Pastikan semester sudah diinisialisasi.",
+        },
         { status: 404 }
       );
     }
 
-    // Default lecturer if new course needs to be created
     const defaultLecturer =
       user.role === "LECTURER"
         ? user
-        : program.users.find((u) => u.role === "LECTURER") || program.users[0] || user;
+        : program.users.find((u) => u.role === "LECTURER") ||
+          program.users[0] ||
+          user;
 
     const courseMap = new Map<string, string>();
     for (const c of program.courses) {
       courseMap.set(c.courseCode.toUpperCase(), c.id);
     }
 
-    // Process valid rows
     const createdAssignments = [];
     for (const row of validation.validRows) {
       const code = row.course_code.toUpperCase();
       let courseId = courseMap.get(code);
 
-      // Auto-create course if doesn't exist
       if (!courseId) {
         const newCourse = await prisma.course.create({
           data: {
@@ -141,6 +136,24 @@ export async function POST(req: NextRequest) {
         program.totalWeeks
       );
 
+      const resolved = inferAssignmentConstraints(
+        {
+          id: "csv-row",
+          courseId,
+          title: row.title,
+          type: row.type,
+          weightScore: row.weight_score,
+          dueDate,
+          weekNumber,
+          estimatedHours: row.estimated_hours,
+          isGroupProject: row.is_group_project,
+          isLocked: row.is_locked,
+          earliestAllowedWeek: row.earliest_week,
+          latestAllowedWeek: row.latest_week,
+        },
+        program.totalWeeks
+      );
+
       const subtopicsList = row.subtopics
         .split(",")
         .map((s) => s.trim())
@@ -155,13 +168,18 @@ export async function POST(req: NextRequest) {
           dueDate,
           weekNumber,
           subtopics: JSON.stringify(subtopicsList),
+          estimatedHours: resolved.estimatedHours,
+          prepWindowWeeks: resolved.prepWindowWeeks,
+          earliestAllowedWeek: resolved.earliestAllowedWeek,
+          latestAllowedWeek: resolved.latestAllowedWeek,
+          isGroupProject: resolved.isGroupProject,
+          isLocked: resolved.isLocked,
         },
       });
 
       createdAssignments.push(assignment);
     }
 
-    // Recalculate all weekly metrics in DB
     const allAssignments = await prisma.assignment.findMany({
       where: { course: { programId: program.id } },
     });
@@ -170,14 +188,26 @@ export async function POST(req: NextRequest) {
       id: a.id,
       courseId: a.courseId,
       title: a.title,
+      type: a.type,
       weightScore: a.weightScore,
       dueDate: a.dueDate,
       weekNumber: a.weekNumber,
+      estimatedHours: a.estimatedHours,
+      prepWindowWeeks: a.prepWindowWeeks,
+      earliestAllowedWeek: a.earliestAllowedWeek,
+      latestAllowedWeek: a.latestAllowedWeek,
+      isGroupProject: a.isGroupProject,
+      isLocked: a.isLocked,
     }));
 
-    const computedMetricsMap = computeAllWeeklyMetrics(metricInputs, program.totalWeeks);
+    const computedMetricsMap = computeAllWeeklyMetrics(
+      metricInputs,
+      program.totalWeeks
+    );
 
-    for (const [weekNum, computed] of Array.from(computedMetricsMap.entries())) {
+    for (const [weekNum, computed] of Array.from(
+      computedMetricsMap.entries()
+    )) {
       await prisma.weeklyMetric.upsert({
         where: {
           programId_weekNumber: {
@@ -189,12 +219,18 @@ export async function POST(req: NextRequest) {
           programId: program.id,
           weekNumber: weekNum,
           loadIndex: computed.loadIndex,
+          effectiveLoadIndex: computed.effectiveLoadIndex,
+          estimatedEffortHours: computed.estimatedEffortHours,
           collisionCount: computed.collisionCount,
+          uniqueMajorCoursesCount: computed.uniqueMajorCoursesCount,
           isFlagged: computed.isFlagged,
         },
         update: {
           loadIndex: computed.loadIndex,
+          effectiveLoadIndex: computed.effectiveLoadIndex,
+          estimatedEffortHours: computed.estimatedEffortHours,
           collisionCount: computed.collisionCount,
+          uniqueMajorCoursesCount: computed.uniqueMajorCoursesCount,
           isFlagged: computed.isFlagged,
           computedAt: new Date(),
         },

@@ -10,7 +10,9 @@ export const assignmentCsvRowSchema = z.object({
     }),
   }),
   weight_score: z
-    .number({ invalid_type_error: "Weight score must be a number between 1 and 5" })
+    .number({
+      invalid_type_error: "Weight score must be a number between 1 and 5",
+    })
     .int()
     .min(1, "Weight score must be at least 1")
     .max(5, "Weight score cannot exceed 5"),
@@ -18,6 +20,11 @@ export const assignmentCsvRowSchema = z.object({
     message: "Invalid due_date format. Please use YYYY-MM-DD (e.g. 2026-10-15)",
   }),
   subtopics: z.string().min(1, "Subtopics are required (comma-separated)"),
+  estimated_hours: z.number().int().min(1).max(60).optional(),
+  is_group_project: z.boolean().optional(),
+  is_locked: z.boolean().optional(),
+  earliest_week: z.number().int().min(1).max(16).optional(),
+  latest_week: z.number().int().min(1).max(16).optional(),
 });
 
 export type AssignmentCsvRow = z.infer<typeof assignmentCsvRowSchema>;
@@ -49,6 +56,20 @@ export function parseAndValidateCsv(csvText: string): CsvValidationResult {
 
   parsed.data.forEach((row, index) => {
     const rawRowNumber = index + 2; // Row 1 is header
+    const parseOptionalBool = (val?: string) => {
+      if (!val || !val.trim()) return undefined;
+      const v = val.trim().toLowerCase();
+      if (["true", "1", "yes", "ya"].includes(v)) return true;
+      if (["false", "0", "no", "tidak"].includes(v)) return false;
+      return undefined;
+    };
+
+    const parseOptionalInt = (val?: string) => {
+      if (!val || !val.trim()) return undefined;
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.round(n) : undefined;
+    };
+
     const normalizedData = {
       course_code: row.course_code?.trim() || "",
       title: row.title?.trim() || "",
@@ -56,6 +77,11 @@ export function parseAndValidateCsv(csvText: string): CsvValidationResult {
       weight_score: Number(row.weight_score),
       due_date: row.due_date?.trim() || "",
       subtopics: row.subtopics?.trim() || "",
+      estimated_hours: parseOptionalInt(row.estimated_hours),
+      is_group_project: parseOptionalBool(row.is_group_project),
+      is_locked: parseOptionalBool(row.is_locked),
+      earliest_week: parseOptionalInt(row.earliest_week),
+      latest_week: parseOptionalInt(row.latest_week),
     };
 
     const result = assignmentCsvRowSchema.safeParse(normalizedData);
@@ -65,7 +91,9 @@ export function parseAndValidateCsv(csvText: string): CsvValidationResult {
       invalidRows.push({
         rawRowNumber,
         data: row,
-        errors: result.error.errors.map((err) => `${err.path.join(".")}: ${err.message}`),
+        errors: result.error.errors.map(
+          (err) => `${err.path.join(".")}: ${err.message}`
+        ),
       });
     }
   });

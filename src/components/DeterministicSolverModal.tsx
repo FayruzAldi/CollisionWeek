@@ -69,7 +69,9 @@ export function DeterministicSolverModal({
   ]);
   const [selectedWeek, setSelectedWeek] = useState<number>(10);
   const [candidates, setCandidates] = useState<DateMoveProposalCandidate[]>([]);
-  const [studentRequests, setStudentRequests] = useState<StudentShiftRequestItem[]>([]);
+  const [studentRequests, setStudentRequests] = useState<
+    StudentShiftRequestItem[]
+  >([]);
   const [loading, setLoading] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [activeRequestKey, setActiveRequestKey] = useState<string | null>(null);
@@ -89,7 +91,9 @@ export function DeterministicSolverModal({
           if (critical.length > 0) {
             setFlaggedWeeks(critical);
             setSelectedWeek((prev) =>
-              critical.some((c: any) => c.weekNumber === prev) ? prev : critical[0].weekNumber
+              critical.some((c: any) => c.weekNumber === prev)
+                ? prev
+                : critical[0].weekNumber
             );
           }
         }
@@ -133,14 +137,17 @@ export function DeterministicSolverModal({
     const key = `${cand.assignmentId}-${cand.proposedWeek}`;
     try {
       setProcessingId(key);
-      const res = await fetch(`/api/proposals/${cand.id || cand.assignmentId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "ACCEPT",
-          candidate: cand,
-        }),
-      });
+      const res = await fetch(
+        `/api/proposals/${cand.id || cand.assignmentId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ACCEPT",
+            candidate: cand,
+          }),
+        }
+      );
       const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
@@ -151,7 +158,10 @@ export function DeterministicSolverModal({
         onSuccess();
         onClose();
       } else {
-        showToast(data.error || "Gagal menerapkan pergeseran tanggal.", "error");
+        showToast(
+          data.error || "Gagal menerapkan pergeseran tanggal.",
+          "error"
+        );
       }
     } catch {
       showToast("Koneksi gagal saat menerapkan pergeseran.", "error");
@@ -160,10 +170,15 @@ export function DeterministicSolverModal({
     }
   };
 
-  const handleStudentSubmitRequest = async (cand: DateMoveProposalCandidate) => {
+  const handleStudentSubmitRequest = async (
+    cand: DateMoveProposalCandidate
+  ) => {
     const trimmed = reasonText.trim();
     if (trimmed.length < 8) {
-      showToast("Tuliskan alasan minimal 8 karakter agar dosen bisa mempertimbangkannya.", "error");
+      showToast(
+        "Tuliskan alasan minimal 8 karakter agar dosen bisa mempertimbangkannya.",
+        "error"
+      );
       return;
     }
 
@@ -181,7 +196,10 @@ export function DeterministicSolverModal({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showToast("Permintaan geser tanggal dan alasan berhasil dikirim ke dosen!", "success");
+        showToast(
+          "Permintaan geser tanggal dan alasan berhasil dikirim ke dosen!",
+          "success"
+        );
         setActiveRequestKey(null);
         setReasonText("");
         if (data.request) {
@@ -190,7 +208,10 @@ export function DeterministicSolverModal({
           fetchWeekData(selectedWeek);
         }
       } else {
-        showToast(data.error || "Gagal mengirim permintaan pergeseran.", "error");
+        showToast(
+          data.error || "Gagal mengirim permintaan pergeseran.",
+          "error"
+        );
       }
     } catch {
       showToast("Koneksi gagal saat mengirim permintaan.", "error");
@@ -203,7 +224,11 @@ export function DeterministicSolverModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isStudent ? "Ajukan Geser Tanggal ke Dosen" : "Solver Pergeseran Tanggal"}
+      title={
+        isStudent
+          ? "Ajukan Geser Tanggal ke Dosen"
+          : "Solver Pergeseran Tanggal"
+      }
       description={
         isStudent
           ? "Pilih tugas padat pada pekan kritis, lalu kirimkan usulan pergeseran beserta alasanmu untuk ditinjau dosen pengampu."
@@ -232,7 +257,10 @@ export function DeterministicSolverModal({
                   }`}
                 >
                   <span>Pekan {fw.weekNumber}</span>
-                  <Badge variant={fw.collisionCount >= 4 ? "danger" : "warning"} shape="pill">
+                  <Badge
+                    variant={fw.collisionCount >= 4 ? "danger" : "warning"}
+                    shape="pill"
+                  >
                     Cw = {fw.collisionCount}
                   </Badge>
                 </button>
@@ -245,7 +273,9 @@ export function DeterministicSolverModal({
               {isStudent ? "Alur Persetujuan:" : "Aturan Hak Akses:"}
             </span>
             <span className="font-semibold text-cw-ink block">
-              {isStudent ? "Ditinjau oleh Dosen Pengampu" : "Khusus Mata Kuliah Anda"}
+              {isStudent
+                ? "Ditinjau oleh Dosen Pengampu"
+                : "Khusus Mata Kuliah Anda"}
             </span>
             <p className="text-[11px] text-cw-muted leading-relaxed">
               {isStudent
@@ -259,7 +289,9 @@ export function DeterministicSolverModal({
         <div className="md:col-span-7 space-y-4 max-h-[460px] overflow-y-auto pr-1">
           <div className="space-y-2.5">
             <span className="text-xs font-semibold text-cw-ink block">
-              {isStudent ? "Pilih tugas untuk diusulkan geser:" : "Rekomendasi pergeseran deterministik:"}
+              {isStudent
+                ? "Pilih tugas untuk diusulkan geser:"
+                : "Rekomendasi pergeseran deterministik:"}
             </span>
 
             {loading ? (
@@ -278,7 +310,9 @@ export function DeterministicSolverModal({
                   const isRequestOpen = activeRequestKey === key;
                   const canLecturerApply =
                     role === "ADMIN" ||
-                    (role === "LECTURER" && (!cand.lecturerId || cand.lecturerId === currentUser?.id));
+                    (role === "LECTURER" &&
+                      (!cand.lecturerId ||
+                        cand.lecturerId === currentUser?.id));
 
                   return (
                     <div
@@ -301,19 +335,33 @@ export function DeterministicSolverModal({
 
                       <div className="flex items-center gap-2 text-xs text-cw-muted flex-wrap">
                         <span>Pekan {cand.originalWeek}</span>
-                        <ArrowRight className="w-3 h-3 text-cw-faint" strokeWidth={1.75} />
+                        <ArrowRight
+                          className="w-3 h-3 text-cw-faint"
+                          strokeWidth={1.75}
+                        />
                         <span className="font-medium text-cw-ink">
-                          Pekan {cand.proposedWeek} ({formatDate(cand.proposedDueDate)})
+                          Pekan {cand.proposedWeek} (
+                          {formatDate(cand.proposedDueDate)})
                         </span>
                         <span className="text-cw-line">|</span>
                         <span>
-                          Cw = {cand.originalCollisionCount} → {cand.projectedCollisionCount}
+                          Tugas besar: {cand.originalCollisionCount} →{" "}
+                          {cand.projectedCollisionCount}
                         </span>
+                        {typeof cand.varianceReductionPct === "number" &&
+                          cand.varianceReductionPct > 0 && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                              Variansi -{cand.varianceReductionPct}%
+                            </span>
+                          )}
                       </div>
 
                       <div className="flex items-center justify-between pt-0.5 gap-2 flex-wrap">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-semantic-success-fg">
-                          <TrendingDown className="w-3 h-3" strokeWidth={1.75} />
+                          <TrendingDown
+                            className="w-3 h-3"
+                            strokeWidth={1.75}
+                          />
                           <span>Beban -{cand.loadReductionDelta} poin</span>
                         </span>
 
@@ -328,7 +376,9 @@ export function DeterministicSolverModal({
                             }}
                           >
                             <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            <span>{isRequestOpen ? "Tutup" : "Ajukan ke Dosen"}</span>
+                            <span>
+                              {isRequestOpen ? "Tutup" : "Ajukan ke Dosen"}
+                            </span>
                           </Button>
                         ) : canLecturerApply ? (
                           <Button
@@ -338,13 +388,20 @@ export function DeterministicSolverModal({
                             disabled={isProcessing}
                             onClick={() => handleApplyShift(cand)}
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            <span>{isProcessing ? "Memproses..." : "Terapkan"}</span>
+                            <CheckCircle2
+                              className="w-3.5 h-3.5"
+                              strokeWidth={1.75}
+                            />
+                            <span>
+                              {isProcessing ? "Memproses..." : "Terapkan"}
+                            </span>
                           </Button>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cw-subtle border border-cw-line text-[11px] text-cw-muted">
                             <Lock className="w-3 h-3" strokeWidth={1.75} />
-                            <span>Khusus {cand.lecturerName || "dosen pengampu"}</span>
+                            <span>
+                              Khusus {cand.lecturerName || "dosen pengampu"}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -353,7 +410,8 @@ export function DeterministicSolverModal({
                       {isStudent && isRequestOpen && (
                         <div className="pt-2 border-t border-cw-line space-y-2">
                           <label className="block text-[11px] font-medium text-cw-ink">
-                            Alasan pengajuan pergeseran ke Pekan {cand.proposedWeek}:
+                            Alasan pengajuan pergeseran ke Pekan{" "}
+                            {cand.proposedWeek}:
                           </label>
                           <textarea
                             rows={2}
@@ -370,7 +428,9 @@ export function DeterministicSolverModal({
                               disabled={isProcessing}
                               onClick={() => handleStudentSubmitRequest(cand)}
                             >
-                              {isProcessing ? "Mengirim..." : "Kirim Permintaan & Alasan"}
+                              {isProcessing
+                                ? "Mengirim..."
+                                : "Kirim Permintaan & Alasan"}
                             </Button>
                           </div>
                         </div>
@@ -386,8 +446,14 @@ export function DeterministicSolverModal({
           <div className="pt-3 border-t border-cw-line space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-cw-ink flex items-center gap-1.5">
-                <MessageSquareQuote className="w-3.5 h-3.5 text-cw-accent" strokeWidth={1.75} />
-                <span>Permintaan Mahasiswa Pekan {selectedWeek} ({studentRequests.length})</span>
+                <MessageSquareQuote
+                  className="w-3.5 h-3.5 text-cw-accent"
+                  strokeWidth={1.75}
+                />
+                <span>
+                  Permintaan Mahasiswa Pekan {selectedWeek} (
+                  {studentRequests.length})
+                </span>
               </span>
             </div>
 
@@ -415,7 +481,8 @@ export function DeterministicSolverModal({
                         </span>
                       </div>
                       <span className="text-[11px] font-medium text-cw-accent flex-shrink-0">
-                        {sr.assignment.course.courseCode} · Pekan {sr.originalWeek} → {sr.proposedWeek}
+                        {sr.assignment.course.courseCode} · Pekan{" "}
+                        {sr.originalWeek} → {sr.proposedWeek}
                       </span>
                     </div>
                     <p className="text-[11px] font-medium text-cw-muted truncate">
